@@ -1,0 +1,8 @@
+fuzz: elapsed: 1m57s, execs: 8149805 (68278/sec), new interesting: 10 (total: 13)
+fuzz: elapsed: 2m0s, execs: 8364669 (71625/sec), new interesting: 10 (total: 13)
+fuzz: elapsed: 2m0s, execs: 8364669 (0/sec), new interesting: 10 (total: 13)
+--- FAIL: FuzzRSASessionTLVRoundTrip (120.08s)
+    context deadline exceeded
+FAIL
+exit status 1
+FAIL	github.com/davidlukac/escp-go/internal/wire	120.085s

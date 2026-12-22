@@ -1,0 +1,14 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/1 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 1/1 completed, now fuzzing with 8 workers
+fuzz: minimizing 45-byte failing input file
+fuzz: elapsed: 0s, minimizing
+--- FAIL: FuzzBoom (0.09s)
+    --- FAIL: FuzzBoom (0.00s)
+        f_test.go:6: bad input "x00"
+    
+    Failing input written to testdata/fuzz/FuzzBoom/b303025052753c0f
+    To re-run:
+    go test -run=FuzzBoom/b303025052753c0f
+FAIL
+exit status 1
+FAIL	scratch	0.289s

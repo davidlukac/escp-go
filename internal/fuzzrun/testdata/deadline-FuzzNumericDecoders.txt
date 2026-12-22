@@ -1,0 +1,8 @@
+fuzz: elapsed: 1m57s, execs: 4136870 (35508/sec), new interesting: 292 (total: 331)
+fuzz: elapsed: 2m0s, execs: 4246130 (36416/sec), new interesting: 293 (total: 332)
+fuzz: elapsed: 2m0s, execs: 4246130 (0/sec), new interesting: 293 (total: 332)
+--- FAIL: FuzzNumericDecoders (120.09s)
+    context deadline exceeded
+FAIL
+exit status 1
+FAIL	github.com/davidlukac/escp-go/model	120.127s
