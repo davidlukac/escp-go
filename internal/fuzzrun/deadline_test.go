@@ -88,6 +88,7 @@ func TestTheDeadlineOfTheEngineIsAPassAndAFailureWithAnInputIsNot(t *testing.T) 
 		{"the text with more after it on its line", "T", "--- FAIL: T (120.09s)\n    context deadline exceeded: boom\nFAIL\n", limit120, nil, false},
 		{"a failure that does not end", "T", "--- FAIL: T (120.09s)\n    context deadline exceeded\nok\n", limit120, nil, false},
 		{"a subtest failure besides", "T", "--- FAIL: T (120.09s)\n    --- FAIL: T (0.00s)\n        t_test.go:6: boom\n    context deadline exceeded\nFAIL\n", limit120, nil, false},
+		{"an indented failure line of a subtest after the block", "T", deadlineLog("T", "120.09") + "    --- FAIL: T/sub (0.00s)\n", limit120, nil, false},
 		{"a second failure line of the target", "T", deadlineLog("T", "120.09") + deadlineLog("T", "120.09"), limit120, nil, false},
 		{"another test failed besides", "T", deadlineLog("T", "120.09") + "--- FAIL: TestOther (0.00s)\n    boom\nFAIL\n", limit120, nil, false},
 		{"output cut after the failure line", "T", "--- FAIL: T (120.09s)", limit120, nil, false},
@@ -157,7 +158,7 @@ func (s *scriptedTool) fuzz(_ context.Context, pkg, target string, d time.Durati
 }
 
 func TestARunThatOnlyReachedItsTimeLimitIsNotAFailure(t *testing.T) {
-	failed := errors.New("exit status 1")
+	failed := exitErrorOf(t, "exit-1")
 	deadline := deadlineLog("FuzzA", "120.09")
 	cases := []struct {
 		name      string
@@ -209,8 +210,8 @@ func TestTheDeadlineOfOneTargetDoesNotFailTheRunAndACrashStillDoes(t *testing.T)
 		err      error
 		wantCode int
 	}{
-		{"deadline", deadlineLog("FuzzA", "120.05"), errors.New("exit status 1"), exitOK},
-		{"crash", goldenLog(t, "crash-failing-input.txt"), errors.New("exit status 1"), exitFailure},
+		{"deadline", deadlineLog("FuzzA", "120.05"), exitErrorOf(t, "exit-1"), exitOK},
+		{"crash", goldenLog(t, "crash-failing-input.txt"), exitErrorOf(t, "exit-1"), exitFailure},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

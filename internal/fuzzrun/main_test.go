@@ -173,6 +173,10 @@ func helperProcess(mode string, args []string) int {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "boom")
 		return 3
+	case "exit-1": // the status of the go tool for a failed test
+		return 1
+	case "exit-2": // the status of the go tool for a usage error
+		return 2
 	}
 	return 0
 }

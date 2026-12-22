@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +22,10 @@ const deadlineTolerance = 250 * time.Millisecond
 // time limit in the middle of an iteration, and nothing else (the engine's error, indented by the
 // test framework).
 const deadlineText = "    context deadline exceeded"
+
+// goTestFailure is the exit code of `go test` for a test, a fuzz target included, that failed. A run
+// that ended any other way (a signal, a failed start or write) is not the engine reaching its time limit.
+const goTestFailure = 1
 
 // failEnd is the line the test framework prints after the failure text of a target.
 const failEnd = "FAIL"
@@ -39,15 +45,17 @@ type fuzzJob struct {
 	limit  time.Duration
 }
 
-// runJob fuzzes one target and decides what its exit means: nil for a clean run, and also for a run that
-// only reached its own time limit (deadlineOnly), the error of the go tool for everything else. The
-// output of the tool is passed on to out as it comes and kept to be read by the decision.
+// runJob fuzzes one target and decides what its exit means: nil for a clean run, and also for a run
+// that exited with the failure status of the go tool and only reached its own time limit
+// (deadlineOnly), the error of the go tool for everything else, any other kind of error (a signal, a
+// failed write) included. The output of the tool is passed on to out as it comes and kept to be read
+// by the decision.
 func runJob(ctx context.Context, tool goTool, job fuzzJob, out io.Writer) error {
 	// A corpus that cannot be listed leaves the decision without its evidence: the run fails as before.
 	before, beforeErr := tool.inputs(ctx, job.pkg, job.target)
 	var kept strings.Builder
 	err := tool.fuzz(ctx, job.pkg, job.target, job.limit, io.MultiWriter(out, &kept))
-	if err == nil || beforeErr != nil {
+	if err == nil || beforeErr != nil || !exitedWithFailure(err) {
 		return err
 	}
 	after, afterErr := tool.inputs(ctx, job.pkg, job.target)
@@ -56,6 +64,13 @@ func runJob(ctx context.Context, tool goTool, job fuzzJob, out io.Writer) error 
 	}
 	_, _ = fmt.Fprintf(out, "fuzzrun: %s %s reached its time limit without a failing input: not a failure\n", job.pkg, job.target)
 	return nil
+}
+
+// exitedWithFailure reports whether err says the go tool ran to its end and exited with the status of a
+// failed test.
+func exitedWithFailure(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == goTestFailure
 }
 
 // newInputs returns the names in after that are not in before.
