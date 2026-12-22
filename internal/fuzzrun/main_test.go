@@ -177,6 +177,11 @@ func helperProcess(mode string, args []string) int {
 		return 1
 	case "exit-2": // the status of the go tool for a usage error
 		return 2
+	case "kill": // end by a signal: on Unix the process has no exit status at all (ExitCode is -1)
+		if self, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = self.Kill()
+		}
+		select {} // wait for the signal
 	}
 	return 0
 }
