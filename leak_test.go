@@ -6,6 +6,7 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,8 +99,16 @@ func TestUsedAndClosedClientsLeaveNoGoroutinesBehind(t *testing.T) {
 
 // The check itself sees a goroutine that runs code of this module and is not a test, and sees it go.
 func TestTheLeakCheckSeesAStrayGoroutine(t *testing.T) {
+	// A test that ran before this one leaves goroutines that are on their way out (the one that
+	// withStop starts is readied when the call ends and runs when the scheduler gets to it, which on a
+	// loaded machine is later than the next test starts). They are not this goroutine: wait for none.
+	awaitCondition(t, "the goroutines of earlier tests to end", func() bool { return len(libraryGoroutines(t)) == 0 })
 	release := make(chan struct{})
 	done := make(chan struct{})
+	var once sync.Once
+	// A failed check must not leave its goroutine blocked for every later test of the process
+	// (TestUsedAndClosedClientsLeaveNoGoroutinesBehind counts it as a leak of its own).
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
 	go func() {
 		defer close(done)
 		<-release
@@ -107,7 +116,7 @@ func TestTheLeakCheckSeesAStrayGoroutine(t *testing.T) {
 	if got := libraryGoroutines(t); len(got) != 1 {
 		t.Fatalf("a goroutine of this module is blocked, the check found %d:\n%s", len(got), strings.Join(got, "\n\n"))
 	}
-	close(release)
+	once.Do(func() { close(release) })
 	<-done
 	awaitCondition(t, "the check to stop seeing the goroutine that ended", func() bool { return len(libraryGoroutines(t)) == 0 })
 }

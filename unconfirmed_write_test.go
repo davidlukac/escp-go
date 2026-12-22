@@ -43,6 +43,7 @@ func TestAWriteTheSwitchNeverAnswersIsUnconfirmedAndSentAsOftenAsItsImpactAllows
 			if !errors.Is(err, ErrWriteUnconfirmed) || !errors.Is(err, ErrNoReply) {
 				t.Fatalf("the error must match ErrWriteUnconfirmed and ErrNoReply: %v", err)
 			}
+			afterTheFakeHandledEveryDatagram(t, f)
 			if got := f.DroppedSets(); got != tt.sends {
 				t.Fatalf("the switch received the write %d times, want %d", got, tt.sends)
 			}

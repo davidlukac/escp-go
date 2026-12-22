@@ -66,6 +66,7 @@ func TestSetIPConfigReportsAWriteThatWasNotApplied(t *testing.T) {
 	if n := f.WriteCount(); n != 0 {
 		t.Fatalf("nothing was applied, got %d writes", n)
 	}
+	afterTheFakeHandledEveryDatagram(t, f)
 	if f.DroppedSets() == 0 {
 		t.Fatal("the write never reached the switch, so this test did not exercise a lost write")
 	}

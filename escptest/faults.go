@@ -55,6 +55,8 @@ func (f *Switch) DroppedSets() int { f.mu.Lock(); defer f.mu.Unlock(); return f.
 // Received is the number of datagrams that have reached the switch so far, whatever it did with
 // them. A discovery probe is two datagrams (see DropFirst). Datagrams on one socket arrive in
 // order, so a count read after a reply to a later request includes every earlier one.
+// The count is taken when a datagram is read, before the switch has handled it, so it is no barrier for
+// what the switch did with one (DroppedSets, WriteCount): read those after a reply to a later request.
 func (f *Switch) Received() int { f.mu.Lock(); defer f.mu.Unlock(); return f.recv }
 
 // DropFirst makes the switch ignore the first n packets it receives. A discovery probe is sent
