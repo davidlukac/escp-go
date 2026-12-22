@@ -50,6 +50,8 @@ func (f *Switch) DropPacket(n int) { f.mu.Lock(); f.dropNth = n; f.mu.Unlock() }
 // DroppedSets is the number of authenticated SET datagrams the switch ignored under DropSets. A
 // test of "the write was lost" uses it to show that the write really was sent, so that it does
 // not pass for the wrong reason (WriteCount is zero for a write that never left the client too).
+// A datagram is counted when the switch has handled it, which can be after the call that sent it
+// returned: read the count after a reply to a later request (see Received).
 func (f *Switch) DroppedSets() int { f.mu.Lock(); defer f.mu.Unlock(); return f.droppedSets }
 
 // Received is the number of datagrams that have reached the switch so far, whatever it did with

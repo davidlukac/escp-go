@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/davidlukac/escp-go/escptest"
 )
@@ -24,9 +23,18 @@ import (
 // the handling of every earlier datagram. It is called after the call under test ended, because the
 // key exchange of the new client would replace the session of a client that is still in use.
 // Received is no substitute: it counts a datagram when it is read, before it is handled.
+//
+// The barrier rests on two assumptions. The fake serves one socket in one goroutine and finishes
+// handling a datagram before it reads the next. And a datagram whose send has returned is already
+// queued at the fake before the datagram of the barrier client, which holds on loopback because the
+// delivery happens inside the send; UDP promises no order between two sockets, so on a platform that
+// delivers later the count can still be read early, as before the barrier (rarely).
+//
+// The barrier client's wait is bounded by callBound, not by a short timeout: the bound is never waited
+// out when nothing is wrong, and a starved runner must not fail the test for the barrier's own sake.
 func afterTheFakeHandledEveryDatagram(t *testing.T, f *escptest.Switch) {
 	t.Helper()
-	usedClient(t, f, 300*time.Millisecond)
+	usedClient(t, f, callBound)
 }
 
 // lateWrite is the client's socket that holds back the nth datagram written through it and hands it to
@@ -98,6 +106,11 @@ func TestTheRunnerOfTheUnsentWindowsCountsAWriteThatLandsAfterTheCall(t *testing
 // endedCall leaves behind what every call of the library leaves for a moment: the goroutine that
 // withStop starts, readied when the call ends (the release function cancels its context) and not run
 // yet. With one processor it cannot run before this returns, as on a loaded runner.
+//
+// This depends on a detail of the Go scheduler: under GOMAXPROCS=1 the goroutine that release readied
+// does not run before the next go statement. If a future Go version runs it earlier, nothing is left
+// on its way out when the check looks, and the test below passes against the old check too, without
+// saying so: when it starts to pass against the old check, this setup no longer does its job.
 func endedCall(t *testing.T) {
 	t.Helper()
 	previous := runtime.GOMAXPROCS(1)

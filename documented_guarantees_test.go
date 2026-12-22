@@ -254,6 +254,7 @@ func TestDroppedSetsCountsAWriteThatWasSentAndIgnored(t *testing.T) {
 	if err := c.SetLED(context.Background(), false); !errors.Is(err, ErrWriteUnconfirmed) {
 		t.Fatalf("got %v, want an unconfirmed write", err)
 	}
+	afterTheFakeHandledEveryDatagram(t, f)
 	if f.DroppedSets() == 0 || f.WriteCount() != 0 {
 		t.Errorf("a lost write: %d dropped, %d written; want some dropped and none written", f.DroppedSets(), f.WriteCount())
 	}

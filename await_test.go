@@ -42,10 +42,10 @@ func awaitUntil(cond func() bool) bool {
 }
 
 // awaitCondition is awaitUntil that fails the test, naming what it waited for, when the bound passes.
-func awaitCondition(t *testing.T, what string, cond func() bool) {
-	t.Helper()
+func awaitCondition(tb testing.TB, what string, cond func() bool) {
+	tb.Helper()
 	if !awaitUntil(cond) {
-		t.Fatalf("gave up after %v waiting for %s", awaitBound, what)
+		tb.Fatalf("gave up after %v waiting for %s", awaitBound, what)
 	}
 }
 

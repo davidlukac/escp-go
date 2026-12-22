@@ -2,8 +2,10 @@ package escp
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,11 +18,11 @@ import (
 // libraryGoroutines returns the stacks of the goroutines that are running code of this module and
 // are not a test: what a client, a discovery or a gate left running. The fake switch is closed
 // before this looks, so its serving goroutine is gone too.
-func libraryGoroutines(t *testing.T) []string {
-	t.Helper()
+func libraryGoroutines(tb testing.TB) []string {
+	tb.Helper()
 	var profile strings.Builder
 	if err := pprof.Lookup("goroutine").WriteTo(&profile, 1); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	var left []string
 	for stack := range strings.SplitSeq(profile.String(), "\n\n") {
@@ -99,24 +101,88 @@ func TestUsedAndClosedClientsLeaveNoGoroutinesBehind(t *testing.T) {
 
 // The check itself sees a goroutine that runs code of this module and is not a test, and sees it go.
 func TestTheLeakCheckSeesAStrayGoroutine(t *testing.T) {
+	checkAStrayGoroutineIsSeen(t, 1)
+}
+
+// checkAStrayGoroutineIsSeen starts a goroutine that runs code of this module, expects the leak check
+// to find want goroutines (one: its own), and releases it. It takes a testing.TB so that a test can
+// run it with a recording one and make it fail (TestAFailedStrayGoroutineCheckReleasesItsGoroutine).
+func checkAStrayGoroutineIsSeen(tb testing.TB, want int) {
+	tb.Helper()
 	// A test that ran before this one leaves goroutines that are on their way out (the one that
 	// withStop starts is readied when the call ends and runs when the scheduler gets to it, which on a
 	// loaded machine is later than the next test starts). They are not this goroutine: wait for none.
-	awaitCondition(t, "the goroutines of earlier tests to end", func() bool { return len(libraryGoroutines(t)) == 0 })
+	awaitCondition(tb, "the goroutines of earlier tests to end", func() bool { return len(libraryGoroutines(tb)) == 0 })
 	release := make(chan struct{})
 	done := make(chan struct{})
 	var once sync.Once
-	// A failed check must not leave its goroutine blocked for every later test of the process
+	// A failed check must not leave its own goroutine blocked for every later test of the process
 	// (TestUsedAndClosedClientsLeaveNoGoroutinesBehind counts it as a leak of its own).
-	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	tb.Cleanup(func() { once.Do(func() { close(release) }) })
 	go func() {
 		defer close(done)
 		<-release
 	}()
-	if got := libraryGoroutines(t); len(got) != 1 {
-		t.Fatalf("a goroutine of this module is blocked, the check found %d:\n%s", len(got), strings.Join(got, "\n\n"))
+	if got := libraryGoroutines(tb); len(got) != want {
+		tb.Fatalf("a goroutine of this module is blocked, the check found %d, want %d:\n%s", len(got), want, strings.Join(got, "\n\n"))
 	}
 	once.Do(func() { close(release) })
 	<-done
-	awaitCondition(t, "the check to stop seeing the goroutine that ended", func() bool { return len(libraryGoroutines(t)) == 0 })
+	awaitCondition(tb, "the check to stop seeing the goroutine that ended", func() bool { return len(libraryGoroutines(tb)) == 0 })
+}
+
+// recordingTB is the testing.TB that checkAStrayGoroutineIsSeen is run with when it is made to fail: it
+// keeps the cleanups and the failure instead of acting on them, and a failure stops the check as
+// t.Fatalf does (with a panic that the test recovers, on the same goroutine, so that the stack of the
+// check still has the test runner in it, as the leak check expects). Any other method of the embedded
+// nil interface panics, which tells that the check began to use something this does not model.
+type recordingTB struct {
+	testing.TB
+	cleanups []func()
+	failure  string
+}
+
+// stopped is what recordingTB.Fatalf panics with.
+type stopped struct{}
+
+func (r *recordingTB) Helper()                   {}
+func (r *recordingTB) Cleanup(f func())          { r.cleanups = append(r.cleanups, f) }
+func (r *recordingTB) Fatal(args ...any)         { r.Fatalf("%s", fmt.Sprint(args...)) }
+func (r *recordingTB) Fatalf(f string, a ...any) { r.failure = fmt.Sprintf(f, a...); panic(stopped{}) }
+
+// runCleanups runs the recorded cleanups, last first, as the testing package does.
+func (r *recordingTB) runCleanups() {
+	for _, cleanup := range slices.Backward(r.cleanups) {
+		cleanup()
+	}
+}
+
+// A check that fails releases its goroutine through t.Cleanup. Without the release the goroutine stays
+// blocked for the rest of the process and TestUsedAndClosedClientsLeaveNoGoroutinesBehind counts it as
+// a leak of its own: one failure became a cascade of them (#286). The check is made to fail (it expects
+// two goroutines and has one), and the test shows that its goroutine is still there when it has failed,
+// and gone once the cleanups ran.
+func TestAFailedStrayGoroutineCheckReleasesItsGoroutine(t *testing.T) {
+	rec := &recordingTB{}
+	t.Cleanup(rec.runCleanups) // a release that is missing leaves the goroutine blocked; this cannot help it, the test fails below
+	func() {
+		defer func() {
+			if r := recover(); r != nil && r != (stopped{}) {
+				panic(r)
+			}
+		}()
+		checkAStrayGoroutineIsSeen(rec, 2)
+	}()
+	if rec.failure == "" {
+		t.Fatal("the check did not fail, so this proves nothing about what a failed check leaves behind")
+	}
+	if got := libraryGoroutines(t); len(got) != 1 {
+		t.Fatalf("a failed check should leave its goroutine blocked until its cleanup, found %d goroutine(s)", len(got))
+	}
+	if len(rec.cleanups) == 0 {
+		t.Fatal("the check registered no cleanup, so nothing releases its goroutine") // fail now, not after the wait below
+	}
+	rec.runCleanups()
+	awaitCondition(t, "the goroutine of the failed check to be released by its cleanup", func() bool { return len(libraryGoroutines(t)) == 0 })
+	rec.runCleanups() // and again: the release is idempotent (a double close would panic)
 }

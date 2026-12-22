@@ -50,7 +50,9 @@ func toSettings(in []wire.TLV) []Setting {
 	return out
 }
 
-// WriteCount is the number of SETs the switch accepted: the answer to "was anything written?".
+// WriteCount is the number of SETs the switch accepted: the answer to "was anything written?". A SET
+// is counted when the switch has handled it, which can be after the call that sent it returned: read
+// the count after a reply to a later request (see Received).
 func (f *Switch) WriteCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
