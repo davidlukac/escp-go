@@ -55,7 +55,7 @@ type goTool interface {
 //
 // coverage: ignore - process entry point; run holds all the logic and is tested.
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, execTool{command: exec.CommandContext}))
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, execTool{command: exec.CommandContext, readDir: os.ReadDir}))
 }
 
 // run is the whole command: args are the command line without the program name.
@@ -110,9 +110,11 @@ func fuzzTargets(listing string) []string {
 	return out
 }
 
-// execTool is the go tool of this machine; command builds the processes it starts (tests replace it).
+// execTool is the go tool of this machine; command builds the processes it starts and readDir reads a
+// directory (tests replace both).
 type execTool struct {
 	command func(ctx context.Context, name string, args ...string) *exec.Cmd
+	readDir func(name string) ([]os.DirEntry, error)
 }
 
 func (t execTool) packages(ctx context.Context) ([]string, error) {
@@ -140,7 +142,7 @@ func (t execTool) inputs(ctx context.Context, pkg, target string) ([]string, err
 	if dir == "" {
 		return nil, fmt.Errorf("go list gave no directory for %s", pkg)
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(corpusDir), target))
+	entries, err := t.readDir(filepath.Join(dir, filepath.FromSlash(corpusDir), target))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

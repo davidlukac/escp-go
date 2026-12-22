@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -254,9 +255,6 @@ func TestTheGoToolListsTheInputsOfATargetFromItsPackageDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pkgDir, "testdata", "fuzz", "FuzzOther", "z"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "testdata", "fuzz", "FuzzFile"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	cases := []struct {
 		name    string
 		target  string
@@ -265,17 +263,45 @@ func TestTheGoToolListsTheInputsOfATargetFromItsPackageDirectory(t *testing.T) {
 	}{
 		{"the files of the target", "FuzzA", []string{"a", "b"}, false},
 		{"a target without a directory", "FuzzNone", nil, false},
-		{"a target whose corpus is a file", "FuzzFile", nil, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var asked []string
-			got, err := execTool{command: directoryCommand(pkgDir+"\n", &asked)}.inputs(context.Background(), "m/p", tc.target)
+			got, err := execTool{command: directoryCommand(pkgDir+"\n", &asked), readDir: os.ReadDir}.inputs(context.Background(), "m/p", tc.target)
 			if (err != nil) != tc.wantErr || !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("inputs = %v, %v; want %v, error %v", got, err, tc.want, tc.wantErr)
 			}
 			if want := []string{"go", "list", "-f", "{{.Dir}}", "m/p"}; !reflect.DeepEqual(asked, want) {
 				t.Errorf("the go tool was asked %v, want %v", asked, want)
+			}
+		})
+	}
+}
+
+func TestTheGoToolReportsADirectoryItCannotRead(t *testing.T) {
+	cases := []struct {
+		name    string
+		err     error
+		want    []string
+		wantErr bool
+	}{
+		{"no such directory", fs.ErrNotExist, nil, false},
+		{"permission denied", fs.ErrPermission, nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked []string
+			var read string
+			tool := execTool{
+				command: directoryCommand(filepath.Join("pkg", "dir"), &asked),
+				readDir: func(name string) ([]os.DirEntry, error) { read = name; return nil, tc.err },
+			}
+			got, err := tool.inputs(context.Background(), "m", "FuzzA")
+			if (err != nil) != tc.wantErr || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("inputs = %v, %v; want %v, error %v", got, err, tc.want, tc.wantErr)
+			}
+			if want := filepath.Join("pkg", "dir", "testdata", "fuzz", "FuzzA"); read != want {
+				t.Errorf("the directory read was %q, want %q", read, want)
 			}
 		})
 	}
@@ -290,7 +316,7 @@ func TestTheGoToolRefusesAnInputsListingWhoseCommandFailed(t *testing.T) {
 		c.Env = append(c.Env, helperEnv+"=echo-fail") // the last entry of a name wins
 		return c
 	}
-	if got, err := (execTool{command: failing}).inputs(context.Background(), "m", "FuzzA"); err == nil || got != nil {
+	if got, err := (execTool{command: failing, readDir: os.ReadDir}).inputs(context.Background(), "m", "FuzzA"); err == nil || got != nil {
 		t.Errorf("inputs = %v, %v; want an error: go list failed after it printed a directory", got, err)
 	}
 }
@@ -305,7 +331,7 @@ func TestTheGoToolRefusesAnInputsListingWithoutADirectory(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := execTool{command: helperCommand(tc.mode)}.inputs(context.Background(), "m", "FuzzA")
+			got, err := execTool{command: helperCommand(tc.mode), readDir: os.ReadDir}.inputs(context.Background(), "m", "FuzzA")
 			if err == nil || got != nil {
 				t.Errorf("inputs = %v, %v; want an error", got, err)
 			}
