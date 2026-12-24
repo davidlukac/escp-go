@@ -162,6 +162,14 @@ func cutCall(t *testing.T, c *Client, cut *cutAtConn, where, end string, do func
 // writes the switch ignored, the number of lookups the client made, and the error.
 func runUnsentWindow(t *testing.T, w unsentWindow, end string, do func(context.Context, *Client) error) (sent, lookups int, err error) {
 	t.Helper()
+	return runUnsentWindowIn(t, w, end, do, nil)
+}
+
+// runUnsentWindowIn is runUnsentWindow for a datagram that may still be on its way when the call
+// returns: late, when it is not nil, holds back the datagram of the window's write and lands it
+// after the call, as a busy switch that has not read it yet would see it.
+func runUnsentWindowIn(t *testing.T, w unsentWindow, end string, do func(context.Context, *Client) error, late *lateWrite) (sent, lookups int, err error) {
+	t.Helper()
 	f := escptest.Start(t)
 	f.Configure(func(f *escptest.Faults) { f.DropSets = true })
 	c, looked := dialLeasing(t, f, withMoveWait(300*time.Millisecond))
@@ -173,11 +181,23 @@ func runUnsentWindow(t *testing.T, w unsentWindow, end string, do func(context.C
 		c.session = nil
 		c.mu.Unlock()
 	}
-	cut := &cutAtConn{drainCutConn: &drainCutConn{datagramConn: c.conn}, at: w.at, atDrain: w.drain}
+	conn := c.conn
+	if late != nil {
+		late.datagramConn, late.nth = conn, w.at
+		conn = late
+	}
+	cut := &cutAtConn{drainCutConn: &drainCutConn{datagramConn: conn}, at: w.at, atDrain: w.drain}
 	c.conn = cut
 	c.clock = steppingClock()
 
 	err = cutCall(t, c, cut, w.name, end, do)
+	if late != nil {
+		late.land(t)
+	}
+	// The fake is a goroutine of its own: it counts a write when it has handled the datagram, which can
+	// be after the call returned (a call ended by Close has no later reply that would put the write
+	// behind it). Wait for the fake to have handled every datagram sent so far, and read the count then.
+	afterTheFakeHandledEveryDatagram(t, f)
 	return f.DroppedSets(), *looked, err
 }
 

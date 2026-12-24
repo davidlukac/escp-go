@@ -66,6 +66,7 @@ func TestSetIPConfigReportsAWriteThatWasNotApplied(t *testing.T) {
 	if n := f.WriteCount(); n != 0 {
 		t.Fatalf("nothing was applied, got %d writes", n)
 	}
+	afterTheFakeHandledEveryDatagram(t, f)
 	if f.DroppedSets() == 0 {
 		t.Fatal("the write never reached the switch, so this test did not exercise a lost write")
 	}
@@ -209,8 +210,10 @@ func TestSetIPConfigCanceledBeforeItsWriteIsNotUnconfirmed(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrMoveUnconfirmed) || errors.Is(err, ErrWriteUnconfirmed) {
 		t.Fatalf("want the cancellation alone, got %v", err)
 	}
-	if f.DroppedSets() != 0 || f.WriteCount() != 0 || time.Since(start) > time.Second {
-		t.Fatalf("a call canceled before its write sent %d write(s) (%d applied) and took %v: it settled something that was never sent", f.DroppedSets(), f.WriteCount(), time.Since(start))
+	took := time.Since(start) // before the barrier, which is not part of the call
+	afterTheFakeHandledEveryDatagram(t, f)
+	if f.DroppedSets() != 0 || f.WriteCount() != 0 || took > time.Second {
+		t.Fatalf("a call canceled before its write sent %d write(s) (%d applied) and took %v: it settled something that was never sent", f.DroppedSets(), f.WriteCount(), took)
 	}
 }
 

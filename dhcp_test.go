@@ -122,6 +122,7 @@ func TestEnableDHCPReportsAWriteThatWasNotApplied(t *testing.T) {
 	if !errors.Is(err, ErrNoReply) || errors.Is(err, ErrMoveUnconfirmed) || !strings.Contains(err.Error(), "not switched on") {
 		t.Fatalf("want ErrNoReply saying DHCP was not switched on, got %v", err)
 	}
+	afterTheFakeHandledEveryDatagram(t, f)
 	if f.DroppedSets() == 0 {
 		t.Fatal("the write never left the client, so this proves nothing")
 	}
