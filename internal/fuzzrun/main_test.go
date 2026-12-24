@@ -31,6 +31,8 @@ func (f *fakeTool) targets(_ context.Context, pkg string) ([]string, error) {
 	return f.targetsOf[pkg], f.targetsErr[pkg]
 }
 
+func (f *fakeTool) inputs(context.Context, string, string) ([]string, error) { return nil, nil }
+
 func (f *fakeTool) fuzz(_ context.Context, pkg, target string, d time.Duration, out io.Writer) error {
 	f.ran = append(f.ran, pkg+" "+target)
 	f.durations = append(f.durations, d)
@@ -161,6 +163,9 @@ func helperProcess(mode string, args []string) int {
 	switch mode {
 	case "echo": // print the arguments, one line, like a program that reports what it was asked
 		fmt.Println(strings.Join(args, " "))
+	case "echo-fail": // print the arguments like echo, then fail
+		fmt.Println(strings.Join(args, " "))
+		return 3
 	case "list-packages":
 		fmt.Println("m\nm/wire")
 	case "list-tests":
@@ -168,6 +173,15 @@ func helperProcess(mode string, args []string) int {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "boom")
 		return 3
+	case "exit-1": // the status of the go tool for a failed test
+		return 1
+	case "exit-2": // the status of the go tool for a usage error
+		return 2
+	case "kill": // end by a signal: on Unix the process has no exit status at all (ExitCode is -1)
+		if self, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = self.Kill()
+		}
+		select {} // wait for the signal
 	}
 	return 0
 }

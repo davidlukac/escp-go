@@ -1,0 +1,8 @@
+fuzz: elapsed: 1m57s, execs: 11791210 (110504/sec), new interesting: 305 (total: 315)
+fuzz: elapsed: 2m0s, execs: 12101511 (103424/sec), new interesting: 311 (total: 321)
+fuzz: elapsed: 2m0s, execs: 12101511 (0/sec), new interesting: 311 (total: 321)
+--- FAIL: FuzzParseCompatibility (120.10s)
+    context deadline exceeded
+FAIL
+exit status 1
+FAIL	github.com/davidlukac/escp-go/safety	120.120s

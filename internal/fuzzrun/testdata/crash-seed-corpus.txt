@@ -1,0 +1,10 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/1 completed
+failure while testing seed corpus entry: FuzzSeed/seed#0
+fuzz: elapsed: 0s, gathering baseline coverage: 0/1 completed
+--- FAIL: FuzzSeed (0.02s)
+    --- FAIL: FuzzSeed (0.00s)
+        f_test.go:12: bad input "xyzw"
+    
+FAIL
+exit status 1
+FAIL	scratch	0.198s

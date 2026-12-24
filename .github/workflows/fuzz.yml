@@ -1,6 +1,7 @@
 # Longer fuzzing than the seed corpora that `go test` runs on every PR: every fuzz target for a
 # few minutes, weekly and on request. A crash fails the run and the failing input is in the log
-# (and in the uploaded testdata/fuzz directories): commit it with the fix.
+# (and in the uploaded testdata/fuzz directories): commit it with the fix. A target that ends only
+# because the engine reached the time limit it was given is not a failure (internal/fuzzrun).
 name: Fuzz
 
 on:
