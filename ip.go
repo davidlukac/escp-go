@@ -25,10 +25,12 @@ const (
 // it did not answer at the new address in time, or it did not answer the write and a probe
 // found nothing, or something else answered. Its address is then unknown: look at both.
 //
-// It is only returned for a write that was sent. A call that ended (canceled, past its deadline, or
-// closed) after the write was attempted (a datagram of it was handed to the socket, even if the socket failed) is settled, and may return it;
-// a call that ended before that, nothing of the write having been sent, returns the context's error
-// (or ErrClosed) at once and never ErrMoveUnconfirmed, because the switch is where it was.
+// It is only returned for a write that was sent. A call that ended (canceled or past its deadline)
+// after the write was attempted (a datagram of it was handed to the socket, even if the socket failed)
+// is settled, and may return it; a call that Close ended after that is not settled: it returns ErrClosed
+// joined with ErrMoveUnconfirmed, and sends no probe once Close has begun. A call that ended before the write was sent,
+// nothing of it having been sent, returns the context's error (or ErrClosed) at once and never
+// ErrMoveUnconfirmed, because the switch is where it was.
 var ErrMoveUnconfirmed = errors.New("escp: the switch did not answer at its new address")
 
 // ipConfigFromInfo parses the address triple of a discovery reply. It refuses
