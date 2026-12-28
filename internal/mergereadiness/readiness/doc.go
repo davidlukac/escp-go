@@ -14,7 +14,11 @@
 // without its inline markup such as emphasis, code marks and link brackets, and with its whitespace
 // collapsed; up to three spaces may precede the heading) and ends at the next heading of level 1 or 2, so
 // a "### Pending work" subsection belongs to it. A box is a list item, with the marker -, * or +, whose
-// text starts with [ ] (unticked) or [x] or [X] (ticked). Lines end with LF, CRLF or CR.
+// text starts with [ ] (unticked) or [x] or [X] (ticked). Lines end with LF, CRLF or CR. The text of a
+// heading and the text of a box are read with their character references decoded (a space, a bracket or a
+// letter written as "&#32;", "&#x5b;" or "&nbsp;" is that character, as in the renderer: it makes neither
+// the "#" of a heading nor the marker of a list item), and one byte-order mark at the start of the
+// description is dropped.
 //
 // # Stricter than the renderer, and cross-checked
 //
@@ -30,7 +34,12 @@
 // item, a tab or a no-break space, in code, comments, HTML blocks and later sections as well. When the naive reading finds more unticked
 // boxes than the structured one, the markup is ambiguous and the verdict is red: a box that this package
 // does not read must not turn the check green. A section with no box that it reads is red too, because it
-// is the template's section with its markup damaged, or a heading it does not read.
+// is the template's section with its markup damaged, or a heading it does not read. What backs the promise
+// is the renderer's own output for the descriptions recorded in testdata/oracle (the test compares the
+// verdict with the boxes the renderer shows unchecked), and a fuzz target that injects an unticked box in
+// several spellings (plain, written with references, after a byte-order mark): a form of markup that nobody
+// recorded may still be read differently by the renderer, so the promise is held to the recorded forms and
+// is not a proof.
 //
 // The consequences are the price of failing closed, and the output says what to do about each:
 //

@@ -9,9 +9,14 @@ const (
 	sectionLevel = 2
 )
 
-// splitLines is the description as lines, whatever its line endings.
+// byteOrderMark is the character U+FEFF that a text file may start with: the renderer drops one at the start
+// of a description, and reads it as text anywhere else.
+const byteOrderMark = "\uFEFF"
+
+// splitLines is the description as lines, whatever its line endings, without the byte-order mark it may
+// start with (one: a second one is text, as in the renderer).
 func splitLines(body string) []line {
-	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
+	text := strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(body, byteOrderMark), "\r\n", "\n"), "\r", "\n")
 	parts := strings.Split(text, "\n")
 	lines := make([]line, len(parts))
 	for i, part := range parts {

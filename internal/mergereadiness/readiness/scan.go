@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"html"
 	"slices"
 	"strings"
 	"unicode"
@@ -44,6 +45,20 @@ func countIndent(l line, limit int) int {
 		count++
 	}
 	return count
+}
+
+// decodeReferences is l with each character reference (&#32;, &#x20;, &nbsp;) replaced by the character it
+// stands for, which is how the renderer reads the text of a heading and of a task list item: a space or a
+// bracket written as a reference is a space or a bracket there, though it is never a marker of the
+// structure (a reference does not make a "#" of a heading or a "-" of a list item, and the callers apply it
+// to the text after those). The decoder of the standard library also reads a reference that has no closing
+// semicolon, which the renderer shows as text: the reading is stricter there, and a description whose
+// reading differs from the renderer's in that direction is red.
+func decodeReferences(l line) line {
+	if !slices.Contains(l, '&') {
+		return l
+	}
+	return line(html.UnescapeString(string(l)))
 }
 
 // skip returns the position of the first rune at or after pos for which keep is false.
@@ -128,7 +143,7 @@ func stripInline(text line) line {
 }
 
 // titleOf is the title of a heading from the text after its marker: its closing sequence of # cut, its
-// inline markup removed, its whitespace collapsed and its case folded.
+// inline markup removed, its character references decoded, its whitespace collapsed and its case folded.
 func titleOf(rest line) string {
 	title := strings.Trim(string(rest), " \t")
 	if strings.HasSuffix(title, "#") {
@@ -140,7 +155,7 @@ func titleOf(rest line) string {
 			title = string(stripped)
 		}
 	}
-	return strings.ToLower(strings.Join(strings.Fields(string(stripInline(line(title)))), " "))
+	return strings.ToLower(strings.Join(strings.Fields(string(decodeReferences(stripInline(line(title))))), " "))
 }
 
 // fenceMarker is the opening fence of l (its run of backticks or tildes), or nil when l opens none.
@@ -174,7 +189,8 @@ func closesFence(l, fence line) bool {
 
 // strictBox reports whether l is a list item that starts with a box, and which: ticked or not, and its
 // text. The marker is -, * or + followed by a space or a tab; the box is [ ] (unticked) or [x] or [X]
-// (ticked), followed by the end of the line or a space or a tab.
+// (ticked), followed by the end of the line or a space or a tab. The text after the marker is read with its
+// character references decoded, so that "[&#32;]" is the box "[ ]".
 func strictBox(l line) (unticked bool, text string, ok bool) {
 	pos := skip(l, 0, isSpaceOrTab)
 	if pos >= len(l) || !strings.ContainsRune(bullets, l[pos]) {
@@ -184,16 +200,17 @@ func strictBox(l line) (unticked bool, text string, ok bool) {
 	if pos >= len(l) || !isSpaceOrTab(l[pos]) {
 		return false, "", false
 	}
-	pos = skip(l, pos, isSpaceOrTab)
-	if len(l) < pos+taskBoxLen || l[pos] != '[' || l[pos+2] != ']' {
+	rest := decodeReferences(l[skip(l, pos, isSpaceOrTab):])
+	rest = rest[skip(rest, 0, isSpaceOrTab):]
+	if len(rest) < taskBoxLen || rest[0] != '[' || rest[2] != ']' {
 		return false, "", false
 	}
-	tail := l[pos+taskBoxLen:]
+	tail := rest[taskBoxLen:]
 	if len(tail) > 0 && !isSpaceOrTab(tail[0]) {
 		return false, "", false
 	}
 	text = strings.Trim(string(tail), " \t")
-	switch l[pos+1] {
+	switch rest[1] {
 	case ' ':
 		return true, text, true
 	case 'x', 'X':
@@ -242,7 +259,7 @@ func skipFootnoteLabel(l line, pos int) int {
 // naiveBox returns the text of the box and true when l has the shape of an unticked task list item,
 // whatever is in front of it: a quote prefix, any list marker (bullets, numbers), nested markers, tabs
 // and no-break spaces, after a footnote label as well. At least one marker and a blank after each, then "[", one whitespace
-// character and "]".
+// character and "]", the text after the last marker being read with its character references decoded.
 func naiveBox(l line) (string, bool) {
 	pos := skipFootnoteLabel(l, skipBlanksAndQuotes(l, 0))
 	listed := false
@@ -257,8 +274,13 @@ func naiveBox(l line) (string, bool) {
 		listed = true
 		pos = skipBlanksAndQuotes(l, after)
 	}
-	if !listed || len(l) < pos+taskBoxLen || l[pos] != '[' || l[pos+2] != ']' || !unicode.IsSpace(l[pos+1]) {
+	if !listed {
 		return "", false
 	}
-	return strings.Trim(string(l[pos+taskBoxLen:]), " \t"), true
+	rest := decodeReferences(l[pos:])
+	rest = rest[skip(rest, 0, isBlank):]
+	if len(rest) < taskBoxLen || rest[0] != '[' || rest[2] != ']' || !unicode.IsSpace(rest[1]) {
+		return "", false
+	}
+	return strings.Trim(string(rest[taskBoxLen:]), " \t"), true
 }
