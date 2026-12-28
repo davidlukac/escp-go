@@ -263,3 +263,27 @@ func TestClosedByTurnsOnlyTheStopOfCloseIntoErrClosed(t *testing.T) {
 		})
 	}
 }
+
+// A write that was answered is settled even when Close began before finishMove took the lock: the
+// switch took the move, so the client is pointed at the new address, as finishDHCP follows the lease
+// of an answered write (TestFinishDHCPFollowsTheLeaseOfAnAnsweredWriteThatCloseOvertook). It pins the
+// `err != nil` operand of the condition on closing() (ip.go): without it an answered write on a
+// closing client is cut short and the client stays at the old address. The new address differs from
+// the old one so that the move is visible.
+func TestFinishMovePointsTheClientAtTheNewAddressOfAnAnsweredWriteThatCloseOvertook(t *testing.T) {
+	f := escptest.Start(t)
+	c := dialFake(t, f, "secret")
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	moved := cfgOf("127.0.0.2", "255.255.0.0", "127.0.0.254")
+
+	err := c.finishMove(context.Background(), moveOutcome{wrote: nil, sent: true, mac: escptest.DefaultMAC(), before: lostReplyBefore, want: moved})
+
+	if !errors.Is(err, ErrClosed) || !errors.Is(err, ErrMoveUnconfirmed) {
+		t.Fatalf("finishMove = %v, want the cut-short error (the client is closed and nothing is awaited)", err)
+	}
+	if want := net.IP(moved.IP.AsSlice()); !c.dest.IP.Equal(want) {
+		t.Fatalf("the client is at %v, want the new address %v: the write was answered, so the switch has moved", c.dest.IP, want)
+	}
+}
