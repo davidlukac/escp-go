@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -266,7 +267,7 @@ func TestAHeadingThatOnlyLooksLikeTheTitleIsNoSection(t *testing.T) {
 // endsBound is how long the reading of one short line may take before the test says it does not end. A line
 // of a few characters takes microseconds, so the bound is never near: it exists so that a loop that stops
 // advancing is reported by a test that names the line, and not by the timeout of the whole package.
-const endsBound = 10 * time.Second
+const endsBound = 2 * time.Second
 
 func TestTheReadingsOfALineEnd(t *testing.T) {
 	lines := []string{
@@ -286,7 +287,9 @@ func TestTheReadingsOfALineEnd(t *testing.T) {
 			select {
 			case <-done:
 			case <-time.After(endsBound):
-				t.Fatalf("the reading of %q (continued %v) does not end within %v", text, continued, endsBound)
+				// A panic and not t.Fatalf: a reading that loops keeps running (and may allocate without end),
+				// and the tests after this one would run beside it, so the whole test program stops, naming the line.
+				panic(fmt.Sprintf("TestTheReadingsOfALineEnd: the reading of %q (continued %v) does not end within %v", text, continued, endsBound))
 			}
 		}
 	}
