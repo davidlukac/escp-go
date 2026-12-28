@@ -1,6 +1,9 @@
 package readiness
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // The renderer looks for the box of a task list item in the text it shows for the first line of the item:
 // after the backslash escapes and the character references are applied, after one more list marker, and, for
@@ -257,5 +260,34 @@ func TestAHeadingThatOnlyLooksLikeTheTitleIsNoSection(t *testing.T) {
 				t.Errorf("Judge(%q) = pass %v, %q; want no section", tt.body, got.Pass, got.Lines)
 			}
 		})
+	}
+}
+
+// endsBound is how long the reading of one short line may take before the test says it does not end. A line
+// of a few characters takes microseconds, so the bound is never near: it exists so that a loop that stops
+// advancing is reported by a test that names the line, and not by the timeout of the whole package.
+const endsBound = 10 * time.Second
+
+func TestTheReadingsOfALineEnd(t *testing.T) {
+	lines := []string{
+		"", "text", "-", "- ", "- [ ] a", `- \[ \] a`, `\`, `a\`, "- &#45; &#45; [ ] a", "> -", "1) &#49;. [ ] a",
+		"  [ ] a", "&", "&#", "[^1]: -", "- > > [ ] a", "- [", "-\u00a0[\u00a0] a",
+	}
+	for _, text := range lines { // subtests: each line runs behind a watchdog that names it, a failure stops the test
+		for _, continued := range []bool{false, true} {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				l := line(text)
+				strictBox(l, continued)
+				naiveBox(l, continued)
+				renderedText(l)
+			}()
+			select {
+			case <-done:
+			case <-time.After(endsBound):
+				t.Fatalf("the reading of %q (continued %v) does not end within %v", text, continued, endsBound)
+			}
+		}
 	}
 }
