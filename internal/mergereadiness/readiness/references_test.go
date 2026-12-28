@@ -81,7 +81,9 @@ func TestADescriptionWrittenWithReferencesIsRedWhereTheLiteralOneIs(t *testing.T
 }
 
 // A reference makes the character it stands for in the text of a heading or of a box, and nothing else: it
-// does not make the "#" of a heading or the marker of a list item, which the renderer shows as text.
+// does not make the "#" of a heading or the marker that starts a list item, which the renderer shows as text
+// (the recorded renderings 83 and 84). A further marker after the one that starts the item is part of the text
+// the renderer looks at before the box, however it is written (the renderings 90 to 99).
 func TestAReferenceIsNeverAMarkerOfTheStructure(t *testing.T) {
 	tests := []struct {
 		name     string

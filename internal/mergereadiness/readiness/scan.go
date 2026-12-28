@@ -38,7 +38,10 @@ func isBlank(r rune) bool { return r == ' ' || r == '\t' || r == '\u00a0' }
 // isSpaceOrTab is a space or a tab: what separates a marker from its text in the strict reading.
 func isSpaceOrTab(r rune) bool { return r == ' ' || r == '\t' }
 
-// countIndent is the number of spaces at the start of l, counted up to limit.
+// countIndent is the number of spaces at the start of l, counted up to limit. Whether the count stops at
+// limit or one past it is not observable: every caller passes maxIndent+1 and tests for more than maxIndent,
+// or passes maxIndent after fenceMarker has refused a line indented by four or more, so the mutant that
+// counts one more is equivalent (no input tells the two apart).
 func countIndent(l line, limit int) int {
 	count := 0
 	for count < limit && count < len(l) && l[count] == ' ' {
@@ -108,7 +111,9 @@ func hasAt(l line, pos int, s string) bool {
 // notFound is what indexFrom returns for a text that is not there.
 const notFound = -1
 
-// indexFrom is the position of the first occurrence of s in l at or after from, or notFound.
+// indexFrom is the position of the first occurrence of s in l at or after from, or notFound. The search stops
+// at the end of l: a start at len(l) holds no text, so the mutant that also tries it is equivalent for the
+// non-empty texts that every caller passes (an empty s is the input that would tell them apart, and none does).
 func indexFrom(l line, from int, s string) int {
 	for pos := from; pos < len(l); pos++ {
 		if hasAt(l, pos, s) {
