@@ -61,6 +61,32 @@ func decodeReferences(l line) line {
 	return line(html.UnescapeString(string(l)))
 }
 
+// asciiPunctuation is the characters that a backslash before them makes plain text.
+const asciiPunctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+// unescape is l with each backslash escape removed: a backslash before an ASCII punctuation character stands
+// for that character, so an escaped bracket or an escaped marker is the bracket or the marker in the text
+// the renderer shows.
+func unescape(l line) line {
+	if !slices.Contains(l, '\\') {
+		return l
+	}
+	plain := make(line, 0, len(l))
+	for i := 0; i < len(l); i++ {
+		if l[i] == '\\' && i+1 < len(l) && strings.ContainsRune(asciiPunctuation, l[i+1]) {
+			i++
+		}
+		plain = append(plain, l[i])
+	}
+	return plain
+}
+
+// renderedText is the text the renderer shows for l, which is where it looks for the box of a task list
+// item: the character references decoded and the backslash escapes removed. Both are applied to the whole
+// text, references first, so that a text where the two meet (a reference for a backslash before a bracket)
+// reads as the box the renderer would not show: the reading is stricter there, and red.
+func renderedText(l line) line { return unescape(decodeReferences(l)) }
+
 // skip returns the position of the first rune at or after pos for which keep is false.
 func skip(l line, pos int, keep func(rune) bool) int {
 	for pos < len(l) && keep(l[pos]) {
@@ -187,39 +213,6 @@ func closesFence(l, fence line) bool {
 	return skip(rest, 0, isSpaceOrTab) == len(rest)
 }
 
-// strictBox reports whether l is a list item that starts with a box, and which: ticked or not, and its
-// text. The marker is -, * or + followed by a space or a tab; the box is [ ] (unticked) or [x] or [X]
-// (ticked), followed by the end of the line or a space or a tab. The text after the marker is read with its
-// character references decoded, so that "[&#32;]" is the box "[ ]".
-func strictBox(l line) (unticked bool, text string, ok bool) {
-	pos := skip(l, 0, isSpaceOrTab)
-	if pos >= len(l) || !strings.ContainsRune(bullets, l[pos]) {
-		return false, "", false
-	}
-	pos++
-	if pos >= len(l) || !isSpaceOrTab(l[pos]) {
-		return false, "", false
-	}
-	rest := decodeReferences(l[skip(l, pos, isSpaceOrTab):])
-	rest = rest[skip(rest, 0, isSpaceOrTab):]
-	if len(rest) < taskBoxLen || rest[0] != '[' || rest[2] != ']' {
-		return false, "", false
-	}
-	tail := rest[taskBoxLen:]
-	if len(tail) > 0 && !isSpaceOrTab(tail[0]) {
-		return false, "", false
-	}
-	text = strings.Trim(string(tail), " \t")
-	switch rest[1] {
-	case ' ':
-		return true, text, true
-	case 'x', 'X':
-		return false, text, true
-	default:
-		return false, "", false
-	}
-}
-
 // listMarkerEnd is the end of the list marker at pos (a bullet, or digits and a . or )), or pos when
 // there is none.
 func listMarkerEnd(l line, pos int) int {
@@ -256,31 +249,118 @@ func skipFootnoteLabel(l line, pos int) int {
 	return skipBlanksAndQuotes(l, end+len(labelClose))
 }
 
-// naiveBox returns the text of the box and true when l has the shape of an unticked task list item,
-// whatever is in front of it: a quote prefix, any list marker (bullets, numbers), nested markers, tabs
-// and no-break spaces, after a footnote label as well. At least one marker and a blank after each, then "[", one whitespace
-// character and "]", the text after the last marker being read with its character references decoded.
-func naiveBox(l line) (string, bool) {
+// item is what a line shows of a list item that may be a task.
+type item struct {
+	// box is true when the line has the shape of a box: "[", one character and "]" after the markers.
+	box bool
+	// unticked is true for a box that is not ticked.
+	unticked bool
+	// text is what follows the box.
+	text string
+	// markerOnly is true when the line holds list markers and nothing after them: the item goes on in the
+	// next line, which the renderer reads as the first line of its text, so a box there is the box of the item.
+	markerOnly bool
+}
+
+// continuedIndent is the indentation that the next line of a marker line needs for the strict reading to
+// take it as the text of the item: the width of a bullet and its blank.
+const continuedIndent = 2
+
+// boxChars reads the character between the brackets of rest, which starts with a box shape "[", one
+// character and "]": whether the box is unticked, and whether the character is one of a box at all.
+func boxChars(rest line) (unticked, ok bool) {
+	switch rest[1] {
+	case ' ':
+		return true, true
+	case 'x', 'X':
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// strictBox reads l as a list item that starts with a box, and says which: ticked or not, and its text.
+// The marker is -, * or + followed by a space or a tab; the box is [ ] (unticked) or [x] or [X] (ticked),
+// followed by the end of the line or a space or a tab. What follows the marker is read as the renderer
+// shows it (renderedText), so "[&#32;]" and "\[ ]" are the box "[ ]". A line that is only a marker is a
+// markerOnly item, and when continued is true (the line before it was one) l is the text of that item and
+// needs the indentation of its content. A further marker before the box ("- - [ ] a", "- &#45; [ ] a") is
+// not read: the naive reading finds that box, and the markup is ambiguous.
+func strictBox(l line, continued bool) item {
+	pos := skip(l, 0, isSpaceOrTab)
+	if continued {
+		if pos < continuedIndent {
+			return item{}
+		}
+		return strictTail(l[pos:], false)
+	}
+	if pos >= len(l) || !strings.ContainsRune(bullets, l[pos]) {
+		return item{}
+	}
+	pos++
+	if pos < len(l) && !isSpaceOrTab(l[pos]) {
+		return item{}
+	}
+	return strictTail(l[pos:], true)
+}
+
+// strictTail reads the text of an item, from after its marker: marked tells that the marker is in front of it.
+func strictTail(text line, marked bool) item {
+	rest := renderedText(text)
+	rest = rest[skip(rest, 0, isSpaceOrTab):]
+	if len(rest) == 0 {
+		return item{markerOnly: marked}
+	}
+	if len(rest) < taskBoxLen || rest[0] != '[' || rest[2] != ']' {
+		return item{}
+	}
+	tail := rest[taskBoxLen:]
+	if len(tail) > 0 && !isSpaceOrTab(tail[0]) {
+		return item{}
+	}
+	unticked, ok := boxChars(rest)
+	if !ok {
+		return item{}
+	}
+	return item{box: true, unticked: unticked, text: strings.Trim(string(tail), " \t")}
+}
+
+// naiveBox reads l as an unticked task list item, whatever is in front of it: a quote prefix, any list
+// marker (bullets, numbers), nested markers, tabs and no-break spaces, after a footnote label as well. At
+// least one marker and a blank after it (or the end of the line), then, in the text as the renderer shows
+// it (renderedText), any number of further markers with or without a blank, "[", one whitespace character
+// and "]". A line that is only markers is a markerOnly item, and when continued is true (the line before it
+// was one) l is the text of that item, whatever its indentation.
+func naiveBox(l line, continued bool) item {
 	pos := skipFootnoteLabel(l, skipBlanksAndQuotes(l, 0))
-	listed := false
+	if continued {
+		return naiveTail(l[pos:], false)
+	}
+	after := listMarkerEnd(l, pos)
+	if after == pos || (after < len(l) && !isBlank(l[after])) {
+		return item{}
+	}
+	return naiveTail(l[after:], true)
+}
+
+// naiveTail reads the text of an item, from after its marker: marked tells that the marker is in front of it.
+func naiveTail(text line, marked bool) item {
+	rest := renderedText(text)
+	pos, inner := 0, false
 	for {
-		after := listMarkerEnd(l, pos)
-		if after == pos {
+		pos = skip(rest, pos, func(r rune) bool { return unicode.IsSpace(r) || r == quote })
+		end := listMarkerEnd(rest, pos)
+		if end == pos {
 			break
 		}
-		if after >= len(l) || !isBlank(l[after]) {
-			return "", false
-		}
-		listed = true
-		pos = skipBlanksAndQuotes(l, after)
+		pos, inner = end, true
 	}
-	if !listed {
-		return "", false
+	if pos >= len(rest) {
+		return item{markerOnly: marked || inner}
 	}
-	rest := decodeReferences(l[pos:])
-	rest = rest[skip(rest, 0, isBlank):]
+	rest = rest[pos:]
 	if len(rest) < taskBoxLen || rest[0] != '[' || rest[2] != ']' || !unicode.IsSpace(rest[1]) {
-		return "", false
+		return item{}
 	}
-	return strings.Trim(string(rest[taskBoxLen:]), " \t"), true
+	return item{box: true, unticked: true, text: strings.Trim(string(rest[taskBoxLen:]), " \t")}
 }

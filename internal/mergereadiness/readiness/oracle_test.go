@@ -49,6 +49,10 @@ func rendered(html string) (found bool, unchecked int) {
 	return found, unchecked
 }
 
+// generatedPrefix starts the name of a generated description (spellings_test.go); the hand-made ones are
+// numbered.
+const generatedPrefix = "gen-"
+
 // oracleCases says what Judge must answer for each description: pass, and the reason when it is
 // stricter than the renderer.
 var oracleCases = map[string]struct {
@@ -140,12 +144,52 @@ var oracleCases = map[string]struct {
 	"83-reference-as-heading-marker":                 {true, "the renderer shows a paragraph, not a heading: a reference does not make the marker"},
 	"84-reference-as-list-marker":                    {false, "the renderer shows text, not an item: the section has no box"},
 	"85-quoted-box-with-reference-before-bracket":    {false, ""},
+	"86-escaped-open-bracket":                        {false, ""},
+	"87-escaped-close-bracket":                       {false, ""},
+	"88-both-brackets-escaped":                       {false, ""},
+	"89-escaped-bracket-and-space-reference":         {false, ""},
+	"90-inner-marker-as-reference":                   {false, ""},
+	"91-inner-marker-as-hexadecimal-reference":       {false, ""},
+	"92-inner-star-marker-as-reference":              {false, ""},
+	"93-inner-marker-and-box-all-references":         {false, ""},
+	"94-inner-marker-escaped":                        {false, ""},
+	"95-inner-ordered-marker-escaped":                {false, ""},
+	"96-inner-ordered-marker-as-reference":           {false, ""},
+	"97-star-item-inner-marker-as-reference":         {false, ""},
+	"98-quoted-inner-marker-as-reference":            {false, ""},
+	"99-nested-item-inner-marker-as-reference":       {false, ""},
+	"100-marker-line-then-box-line":                  {false, ""},
+	"101-ordered-marker-line-then-box-line":          {false, ""},
+	"102-marker-line-then-box-with-space-reference":  {false, ""},
+	"103-quoted-marker-line-then-box-line":           {false, ""},
+	"104-marker-line-then-box-line-crlf":             {false, ""},
+	"105-star-marker-line-then-box-line":             {false, ""},
+	"106-parenthesis-marker-line-then-box-line":      {false, ""},
+	"107-marker-and-tab-then-box-line":               {false, ""},
+	"108-inner-marker-glued-to-box":                  {false, ""},
+	"109-two-marker-lines-then-box-line":             {false, ""},
+	"110-marker-line-then-escaped-box":               {false, ""},
+	"111-marker-line-then-inner-marker-as-reference": {false, ""},
+	"112-two-inner-markers-as-references":            {false, "the renderer shows text after one marker: Judge swallows every marker before the bracket"},
+	"113-marker-line-then-unindented-box-line":       {false, "the renderer shows a paragraph outside the item, Judge reads the next line of a marker line whatever its indent"},
+	"114-text-line-then-box-line":                    {true, "the renderer shows text: only the first line of the item is matched"},
+	"115-marker-line-blank-line-box-line":            {true, "the renderer shows a paragraph outside the item: a blank line ends the marker line"},
+	"116-reference-marker-line-then-box-line":        {false, "the renderer shows text, Judge reads a marker written as a reference as a marker line"},
+	"117-escaped-backslash-before-bracket":           {true, "the renderer shows text: an escaped backslash does not escape the bracket"},
+	"118-reference-for-backslash-before-bracket":     {false, "the renderer shows text, Judge removes the escape that a reference for a backslash makes"},
 }
 
 func TestJudgeIsAtLeastAsStrictAsTheRenderer(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "oracle", "*.md"))
-	if err != nil || len(files) == 0 {
+	all, err := filepath.Glob(filepath.Join("testdata", "oracle", "*.md"))
+	if err != nil || len(all) == 0 {
 		t.Fatalf("no oracle descriptions: %v", err)
+	}
+	// The generated descriptions have a test of their own (spellings_test.go).
+	var files []string
+	for _, file := range all { // subtests: a filter of the list, the cases are run below
+		if !strings.HasPrefix(filepath.Base(file), generatedPrefix) {
+			files = append(files, file)
+		}
 	}
 	if len(files) != len(oracleCases) {
 		t.Errorf("%d descriptions in testdata/oracle, %d expectations", len(files), len(oracleCases))
