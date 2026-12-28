@@ -11,10 +11,10 @@ import (
 )
 
 // finishDHCP settles nothing on a write that failed on a client whose Close has begun: it returns
-// the cut-short error at once, without asking the switch for the lease (dhcp.go, "||" of the
-// condition on ErrClosed and closing). In the window between the write returning an error and
-// finishDHCP taking the lock, Close can begin; as "&&" the call would go on to look the switch up
-// and wait for a lease that nobody will use.
+// the cut-short error at once, without asking the switch for the lease (dhcp.go, the condition on
+// closing(), the one test of "Close has begun"). In the window between the write returning an error
+// and finishDHCP taking the lock, Close can begin; without the condition the call would go on to
+// look the switch up and wait for a lease that nobody will use.
 func TestFinishDHCPDoesNotWaitForALeaseOnAFailedWriteCutShortByClose(t *testing.T) {
 	f := escptest.Start(t)
 	// a short wait only bounds the run of a mutant that goes on to wait; the code returns at once
