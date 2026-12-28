@@ -34,6 +34,9 @@ const (
 	referencedHeading = "## Merge&#32;readiness"
 )
 
+// fuzzSpellings are the spellings the fuzz target injects.
+var fuzzSpellings = spellingForms()
+
 // injected returns the ticked template with an unticked box inserted after the heading of its section, at
 // the line chosen by at, preceded by whatever the fuzzer put before it (middle), and the whole between a
 // prefix and a suffix that the fuzzer supplies. The box is a plain line of its own.
@@ -63,6 +66,9 @@ func injectedFromStart(template, middle, suffix, box string, at uint) string {
 // The box is also injected in the forms of the renderer that are not the plain line (see referencedBox): with
 // character references for its brackets and its space, in a template whose heading is written with one, and
 // after a byte-order mark; the naive reading decodes them as the renderer does, so none is green either.
+// The last argument chooses one of the spellings of spellingForms (the marker of the item, a further marker,
+// the brackets escaped or written as references, the marker alone in its line, a quote, CRLF), and the seeds
+// are all of them, so the fuzzer starts from every combination and mutates around it.
 //
 // What this proves, and what it does not: the naive reading knows no structure and never ends the section,
 // so it counts the injected line whatever stands around it, and that is what the target exercises (a
@@ -80,7 +86,7 @@ func FuzzJudge(f *testing.F) {
 		"&#35;&#35; Merge readiness\n&#45; [ ] a\n", "\uFEFF```\n" + section, "## Merge&#32\n- [&#32] a\n",
 		"## a" + strings.Repeat(" ", 100) + "b", "::error::x\n" + heading + "- [ ] ::error::y\n", "\r\n\r\r\n", "\xff\xfe",
 	} {
-		f.Add(seed, "", "", uint(0))
+		f.Add(seed, "", "", uint(0), uint(0))
 	}
 	for _, middle := range []string{
 		"```sh\n# run this\n```", "<!--\n# c\n-->", "<div>\n## Other\n</div>", "<pre>\n# Other\n</pre>", "<div>\n```\n# x\n</div>",
@@ -88,19 +94,24 @@ func FuzzJudge(f *testing.F) {
 		"1. [x] a", "~~~\n## x\n~~~", "<h2>Other</h2>", "##", "\u00a0## x", "| a | b |\n|---|---|\n| - [ ] x | y |",
 		"text[^1]\n\n[^1]: a note", "[^1]: - [x] done", "&#45; [ ] x", "- &#32;[ ] x", "\uFEFF- [ ] x", "- [&#x78;] x", "- [&#32;]&#33;x",
 	} {
-		f.Add("", middle, "", uint(2))
+		f.Add("", middle, "", uint(2), uint(0))
 	}
-	f.Add("<!--", "", "-->", uint(3))
-	f.Add("```", "", "```", uint(5))
-	f.Add("<div>\n```", "", "</div>", uint(1))
-	f.Add("[ ]: x\n", "", "\n## Merge readiness\n", uint(2))
-	f.Fuzz(func(t *testing.T, body, middle, suffix string, at uint) {
+	f.Add("<!--", "", "-->", uint(3), uint(0))
+	f.Add("```", "", "```", uint(5), uint(0))
+	f.Add("<div>\n```", "", "</div>", uint(1), uint(0))
+	f.Add("[ ]: x\n", "", "\n## Merge readiness\n", uint(2), uint(0))
+	for form := range fuzzSpellings {
+		f.Add("", "", "", uint(2), uint(form))
+	}
+	f.Fuzz(func(t *testing.T, body, middle, suffix string, at, form uint) {
 		checkOutput(t, Judge(body))
 		if v := Judge(injected(body, middle, suffix, at)); v.Pass {
 			t.Fatalf("green with an unticked box injected (prefix %q, middle %q, suffix %q, line %d): %q", body, middle, suffix, at, v.Lines)
 		}
 		referencedTicked := strings.Replace(ticked, plainHeading, referencedHeading, 1)
+		spelled := fuzzSpellings[form%uint(len(fuzzSpellings))]
 		forms := []struct{ name, description string }{
+			{"a box spelled as " + spelled.name, lineEndings(injectedIn(ticked, body, middle, suffix, spelled.box, at), spelled.crlf)},
 			{"a box written with references", injectedIn(ticked, body, middle, suffix, referencedBox, at)},
 			{"a heading written with a reference", injectedIn(referencedTicked, body, middle, suffix, plainBox, at)},
 			{"a heading and a box written with references", injectedIn(referencedTicked, body, middle, suffix, referencedBox, at)},
