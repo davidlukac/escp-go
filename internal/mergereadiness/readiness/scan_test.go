@@ -202,9 +202,9 @@ func TestStrictBox(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			unticked, text, ok := strictBox(line(tt.line))
-			if unticked != tt.unticked || text != tt.text || ok != tt.ok {
-				t.Errorf("strictBox(%q) = %v, %q, %v; want %v, %q, %v", tt.line, unticked, text, ok, tt.unticked, tt.text, tt.ok)
+			got := strictBox(line(tt.line), false)
+			if got.unticked != tt.unticked || got.text != tt.text || got.box != tt.ok {
+				t.Errorf("strictBox(%q) = %v, %q, %v; want %v, %q, %v", tt.line, got.unticked, got.text, got.box, tt.unticked, tt.text, tt.ok)
 			}
 		})
 	}
@@ -265,9 +265,9 @@ func TestNaiveBox(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			text, ok := naiveBox(line(tt.line))
-			if text != tt.text || ok != tt.ok {
-				t.Errorf("naiveBox(%q) = %q, %v; want %q, %v", tt.line, text, ok, tt.text, tt.ok)
+			got := naiveBox(line(tt.line), false)
+			if got.text != tt.text || got.box != tt.ok {
+				t.Errorf("naiveBox(%q) = %q, %v; want %q, %v", tt.line, got.text, got.box, tt.text, tt.ok)
 			}
 		})
 	}

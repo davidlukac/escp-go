@@ -9,9 +9,14 @@ const (
 	sectionLevel = 2
 )
 
-// splitLines is the description as lines, whatever its line endings.
+// byteOrderMark is the character U+FEFF that a text file may start with: the renderer drops one at the start
+// of a description, and reads it as text anywhere else.
+const byteOrderMark = "\uFEFF"
+
+// splitLines is the description as lines, whatever its line endings, without the byte-order mark it may
+// start with (one: a second one is text, as in the renderer).
 func splitLines(body string) []line {
-	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
+	text := strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(body, byteOrderMark), "\r\n", "\n"), "\r", "\n")
 	parts := strings.Split(text, "\n")
 	lines := make([]line, len(parts))
 	for i, part := range parts {
@@ -123,6 +128,9 @@ func commentEnd(l line, from int) int {
 func structuredPass(lines []line) structure {
 	var found structure
 	inside := false
+	// markerLine is the index of the last line that was only list markers: the next line is the text of its
+	// item. None yet is -1, so that the first line, which is never inside a section, is not taken for one.
+	markerLine := -1
 	visibleLines(lines, func(index int, l line) {
 		if level, title, ok := headingOf(l); ok && level <= sectionLevel {
 			inside = level == sectionLevel && title == sectionTitle
@@ -134,10 +142,14 @@ func structuredPass(lines []line) structure {
 		if !inside {
 			return
 		}
-		switch unticked, text, ok := strictBox(l); {
-		case !ok:
-		case unticked:
-			found.unticked = append(found.unticked, box{line: index + 1, text: text})
+		read := strictBox(l, index == markerLine+1)
+		if read.markerOnly {
+			markerLine = index
+		}
+		switch {
+		case !read.box:
+		case read.unticked:
+			found.unticked = append(found.unticked, box{line: index + 1, text: read.text})
 		default:
 			found.ticked++
 		}
@@ -160,16 +172,21 @@ func naiveTitle(l line) string {
 // "merge readiness" in any form, and every line after the first of them that has the shape of an
 // unticked box, in code, comments and later sections too.
 func naivePass(lines []line) (starts []int, boxes []box) {
+	// continued tells that the line before was only list markers: this one is the text of its item.
+	continued := false
 	for i, l := range lines {
 		if naiveTitle(l) == sectionTitle {
 			starts = append(starts, i+1)
+			continued = false
 			continue
 		}
 		if len(starts) == 0 {
 			continue
 		}
-		if text, ok := naiveBox(l); ok {
-			boxes = append(boxes, box{line: i + 1, text: text})
+		read := naiveBox(l, continued)
+		continued = read.markerOnly
+		if read.box {
+			boxes = append(boxes, box{line: i + 1, text: read.text})
 		}
 	}
 	return starts, boxes

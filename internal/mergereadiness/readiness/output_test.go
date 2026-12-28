@@ -131,8 +131,10 @@ func TestTheAmbiguousListIsCountedPastAHundred(t *testing.T) {
 	}
 }
 
-// A scan that backtracked would take minutes on these; the bound is far above what a linear scan needs
-// and far below what a quadratic one takes.
+// A scan that backtracked would take minutes on these; the bound is far above what a scan that is linear or
+// quadratic in the size of the description needs (a quadratic one takes about half a second on 1 MiB), so it
+// catches a scan that backtracks and says nothing about linear against quadratic: that is
+// TestTheTimeOfAJudgmentIsLinearInTheSizeOfTheDescription, which compares two sizes.
 func TestHostileLinesAreReadInMomentsWhateverTheyHold(t *testing.T) {
 	const bound = 5 * time.Second
 	big := 65000
