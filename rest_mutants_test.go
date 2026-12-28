@@ -3,7 +3,6 @@ package escp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -126,46 +125,31 @@ func TestParseDot1QReadsBothBytesOfAnID(t *testing.T) {
 }
 
 // finishMove settles nothing on a client whose Close has begun: it returns the cut-short error at
-// once, without asking the switch what it has (ip.go, "||" of the condition on ErrClosed and
-// closing). In the window between the write returning another error and finishMove taking the
-// lock, Close can begin; as "&&" the call would go on to the probe, which is logged as a warning
-// and, on a client that is still open, sent. The second case hands finishMove an ErrClosed from a
-// client that is open, which Close alone does not produce: the condition is "either", and each
-// operand is pinned by its own case.
+// once, without asking the switch what it has (ip.go, the condition on closing(), the one test of
+// "Close has begun": an ErrClosed from the write comes only from a client that is closing, see
+// TestErrClosedImpliesThatCloseHasBegun). In the window between the write returning another error
+// and finishMove taking the lock, Close can begin; without the condition the call would go on to
+// the probe, which is logged as a warning and, on a client that is still open, sent.
 func TestFinishMoveDoesNotSettleAWriteCutShortByClose(t *testing.T) {
 	const probeLine = "the write got no reply; asking the switch what it has"
-	tests := []struct {
-		name       string
-		wrote      error
-		closeFirst bool
-	}{
-		{"the write got no reply and Close has begun", ErrNoReply, true},
-		{"the write was ended by Close and reports ErrClosed", fmt.Errorf("sending: %w", ErrClosed), false},
+	f := escptest.Start(t)
+	log, rec := newLogRecorder()
+	c := dialLogged(t, f, "secret", log)
+	t.Cleanup(func() { c.Close() })
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			f := escptest.Start(t)
-			log, rec := newLogRecorder()
-			c := dialLogged(t, f, "secret", log)
-			t.Cleanup(func() { c.Close() })
-			if tc.closeFirst {
-				if err := c.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			sentBefore := f.Received()
+	sentBefore := f.Received()
 
-			err := c.finishMove(context.Background(), moveOutcome{wrote: tc.wrote, sent: true, mac: escptest.DefaultMAC(), before: lostReplyBefore, want: lostReplyWanted})
+	err := c.finishMove(context.Background(), moveOutcome{wrote: ErrNoReply, sent: true, mac: escptest.DefaultMAC(), before: lostReplyBefore, want: lostReplyWanted})
 
-			if !errors.Is(err, ErrClosed) || !errors.Is(err, ErrMoveUnconfirmed) {
-				t.Fatalf("finishMove = %v, want the cut-short error (ErrClosed and ErrMoveUnconfirmed)", err)
-			}
-			if lines := rec.named(probeLine); len(lines) != 0 {
-				t.Errorf("finishMove began to settle the write: %+v", lines)
-			}
-			if got := f.Received(); got != sentBefore {
-				t.Errorf("finishMove sent %d datagram(s) while settling a write that Close cut short", got-sentBefore)
-			}
-		})
+	if !errors.Is(err, ErrClosed) || !errors.Is(err, ErrMoveUnconfirmed) {
+		t.Fatalf("finishMove = %v, want the cut-short error (ErrClosed and ErrMoveUnconfirmed)", err)
+	}
+	if lines := rec.named(probeLine); len(lines) != 0 {
+		t.Errorf("finishMove began to settle the write: %+v", lines)
+	}
+	if got := f.Received(); got != sentBefore {
+		t.Errorf("finishMove sent %d datagram(s) while settling a write that Close cut short", got-sentBefore)
 	}
 }

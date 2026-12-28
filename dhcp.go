@@ -79,9 +79,9 @@ func (c *Client) finishDHCP(ctx context.Context, before model.IPConfig, wrote er
 	// lockwait: the lock is held across the wait for the lease on purpose (the outcome of a write that may have been applied is settled before another call uses the client); the wait ends after leaseWait, or with Close (withStop)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// The ErrClosed operand is kept on purpose: a caller that cancels its context with ErrClosed as the cause
-	// gets ErrClosed (closedBy) while closing() is false and the write may have gone out; it is cut short, not settled (TestACallerThatCancelsWithErrClosedAsTheCauseIsCutShortWithoutSettling).
-	if wrote != nil && (errors.Is(wrote, ErrClosed) || c.closing()) {
+	// closing() is the one test of "Close has begun": an ErrClosed from the write comes only from a client
+	// that is closing (a caller's cancellation, whatever its cause, is not one: the lease is awaited below).
+	if wrote != nil && c.closing() {
 		return cutShort() // Close ended the write: nothing is settled on a closed client
 	}
 	ctx, release := c.withStop(ctx) // the lease wait ends when Close begins

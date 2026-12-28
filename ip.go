@@ -129,9 +129,9 @@ func (c *Client) finishMove(ctx context.Context, m moveOutcome) error {
 		c.alsoFrom = nil
 		return err
 	}
-	// The ErrClosed operand is kept on purpose: a caller that cancels its context with ErrClosed as the cause
-	// gets ErrClosed (closedBy) while closing() is false and the write may have gone out; it is cut short, not settled (TestACallerThatCancelsWithErrClosedAsTheCauseIsCutShortWithoutSettling).
-	if err != nil && (errors.Is(err, ErrClosed) || c.closing()) {
+	// closing() is the one test of "Close has begun": an ErrClosed from the write comes only from a client
+	// that is closing (a caller's cancellation, whatever its cause, is not one: it is settled below).
+	if err != nil && c.closing() {
 		c.alsoFrom = nil
 		return cutShort() // Close ended the write: nothing is settled on a closed client
 	}

@@ -42,7 +42,9 @@ var (
 	// ErrClosed means the Client was closed: Close ends a client for good, and every later call
 	// returns this error without sending anything. Make a new client with Dial. A call that Close
 	// cut short returns it too (a write it was sending may have been applied), and so does every
-	// call of a Client that Dial did not make (the zero value).
+	// call of a Client that Dial did not make (the zero value). Only Close causes it: a call that
+	// the caller cancels returns the context's error, whatever cause the caller gave the context,
+	// ErrClosed included.
 	ErrClosed = errors.New("escp: the client is closed")
 	// ErrNotFound means no switch with the wanted MAC address answered a discovery probe on
 	// this network (Locate, or a client configured with a MAC and no working address).

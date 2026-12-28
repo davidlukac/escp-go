@@ -43,24 +43,33 @@ func (c *Client) closing() bool {
 	}
 }
 
+// errStopped is the cause withStop gives a context that Close ended. It is unexported on purpose:
+// a context's cause is inherited from the caller's context, so a cause that a caller can name
+// (ErrClosed, an error that wraps it) would be taken for Close having begun. Nothing outside this
+// package holds this value, so only withStop can set it, and closedBy reads nothing else.
+var errStopped = errors.New("escp: the client was stopped by Close")
+
 // withStop returns ctx ended also when Close begins, and the function that releases it. An exchange
-// uses the result for everything it waits on, so that Close does not wait for a silent switch.
+// uses the result for everything it waits on, so that Close does not wait for a silent switch. The
+// context is canceled with errStopped when Close ended it (closedBy tells the two ends apart);
+// a cancellation by the caller, with whatever cause, keeps the cause it came with.
 func (c *Client) withStop(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	go func() {
 		select {
 		case <-c.stop:
-			cancel(ErrClosed)
+			cancel(errStopped)
 		case <-ctx.Done():
 		}
 	}()
 	return ctx, func() { cancel(context.Canceled) }
 }
 
-// closedBy turns the cancellation that withStop caused into ErrClosed, and leaves any other error
-// as it is.
+// closedBy turns the cancellation that withStop caused, which is the one that Close made, into
+// ErrClosed, and leaves any other error as it is: a cancellation by the caller is the caller's, and
+// whatever cause the caller gave its context, ErrClosed included, it is not Close.
 func closedBy(ctx context.Context, err error) error {
-	if err != nil && errors.Is(context.Cause(ctx), ErrClosed) {
+	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
 		return ErrClosed
 	}
 	return err
