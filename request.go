@@ -74,8 +74,9 @@ func (c *Client) withStop(ctx context.Context) (context.Context, context.CancelF
 // leaks included, it is not Close. Both conditions are needed: the cause says that this call was
 // ended by a stop and not by the caller (a caller that canceled first and then saw Close begin keeps
 // its own cause), and closing() says that it was this client's Close (the cause is a value one
-// process shares, and one a caller can obtain). So an ErrClosed from a call always means that Close
-// of this client has begun.
+// process shares, and one a caller can obtain). So an ErrClosed that this function returns always
+// means that Close of this client has begun (a client that Dial did not make answers ErrClosed
+// before any call, and that is not this function's doing).
 func (c *Client) closedBy(ctx context.Context, err error) error {
 	if err != nil && c.closing() && errors.Is(context.Cause(ctx), errStopped) {
 		return ErrClosed
