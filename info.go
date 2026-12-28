@@ -101,7 +101,7 @@ func (c *Client) relocate(ctx context.Context) error {
 		found, err = c.locator(ctx, c.cfg.MAC)
 	}
 	if err != nil {
-		return closedBy(ctx, err)
+		return c.closedBy(ctx, err)
 	}
 	c.log.InfoContext(ctx, "switch located by MAC", "ip", found.IP.String())
 	return c.follow(found)

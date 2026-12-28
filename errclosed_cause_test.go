@@ -227,37 +227,49 @@ func TestACallerCancelWithErrClosedAndCloseInEitherOrder(t *testing.T) {
 	}
 }
 
-// closedBy tells the cancellation that Close made (the unexported cause withStop sets) from every
-// other end of a call. Only that cause turns an error into ErrClosed, and only an error: a call that
-// succeeded stays a success. Every cause a caller can name is left alone, ErrClosed and an error that
-// wraps it included. The table needs the unexported cause (it does not compile against the code that
-// read ErrClosed from the cause; the behavior on a caller's cause is pinned by the tests above, which
-// fail against it), and it pins the `err != nil` operand against `err == nil` and `true`.
+// closedBy tells the cancellation that Close made from every other end of a call. It takes both
+// conditions: the unexported cause withStop sets (a caller's own cause never turns into ErrClosed,
+// ErrClosed and an error that wraps it included) and closing() of the client (the stop cause is a
+// value any logger handler is handed, so a caller can name it: on an open client it is the caller's
+// too, TestAStopCauseTakenFromAnotherClientDoesNotCloseAnOpenClient). Only an error turns into
+// ErrClosed: a call that succeeded stays a success. The table needs the unexported cause (it does
+// not compile against the code that read ErrClosed from the cause; the behavior on a caller's cause
+// is pinned by the tests above, which fail against it), and it pins the `err != nil` operand
+// against `err == nil` and `true`, and each of the other two operands against `true`.
 func TestClosedByTurnsOnlyTheStopOfCloseIntoErrClosed(t *testing.T) {
 	failure := errors.New("the call failed")
 	tests := []struct {
-		name  string
-		err   error
-		cause error // nil: the context is not canceled
-		want  error
+		name    string
+		err     error
+		cause   error // nil: the context is not canceled
+		closing bool  // Close of the client has begun
+		want    error
 	}{
-		{"the stop of Close turns an error into ErrClosed", failure, errStopped, ErrClosed},
-		{"the stop of Close leaves a success a success", nil, errStopped, nil},
-		{"a caller's cause of ErrClosed is the caller's", failure, ErrClosed, failure},
-		{"a caller's cause that wraps ErrClosed is the caller's", failure, fmt.Errorf("shutting down: %w", ErrClosed), failure},
-		{"a caller's own cause is the caller's", failure, errors.New("the caller's marker"), failure},
-		{"a plain cancellation is the caller's", failure, context.Canceled, failure},
-		{"a context that is not canceled", failure, nil, failure},
-		{"a context that is not canceled, a success", nil, nil, nil},
+		{"the stop of Close turns an error into ErrClosed", failure, errStopped, true, ErrClosed},
+		{"the stop of Close leaves a success a success", nil, errStopped, true, nil},
+		{"the stop cause on a client that is open is the caller's", failure, errStopped, false, failure},
+		{"a caller's cause of ErrClosed is the caller's", failure, ErrClosed, false, failure},
+		{"a caller's cause of ErrClosed is the caller's, Close having begun since", failure, ErrClosed, true, failure},
+		{"a caller's cause that wraps ErrClosed is the caller's", failure, fmt.Errorf("shutting down: %w", ErrClosed), false, failure},
+		{"a caller's own cause is the caller's", failure, errors.New("the caller's marker"), false, failure},
+		{"a caller's own cause is the caller's, Close having begun since", failure, errors.New("the caller's marker"), true, failure},
+		{"a plain cancellation is the caller's", failure, context.Canceled, false, failure},
+		{"a context that is not canceled", failure, nil, false, failure},
+		{"a context that is not canceled, Close having begun", failure, nil, true, failure},
+		{"a context that is not canceled, a success", nil, nil, false, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			c := &Client{stop: make(chan struct{})}
+			if tc.closing {
+				close(c.stop)
+			}
 			ctx, cancel := context.WithCancelCause(context.Background())
 			defer cancel(nil)
 			if tc.cause != nil {
 				cancel(tc.cause)
 			}
-			if got := closedBy(ctx, tc.err); got != tc.want { //nolint:errorlint // the identity of the value is what is pinned
+			if got := c.closedBy(ctx, tc.err); got != tc.want { //nolint:errorlint // the identity of the value is what is pinned
 				t.Fatalf("closedBy = %v, want %v", got, tc.want)
 			}
 		})

@@ -344,7 +344,7 @@ func (c *Client) exchangeWritten(ctx context.Context, op byte, tlvs []wire.TLV, 
 	}
 	ctx, release := c.withStop(ctx)
 	defer release()
-	defer func() { err = closedBy(ctx, err) }()
+	defer func() { err = c.closedBy(ctx, err) }()
 	if err := c.open(ctx); err != nil {
 		return reply{}, false, err
 	}
@@ -389,7 +389,7 @@ func (c *Client) exchangeFragments(ctx context.Context, op byte, tlvs []wire.TLV
 	}
 	ctx, release := c.withStop(ctx)
 	defer release()
-	defer func() { err = closedBy(ctx, err) }()
+	defer func() { err = c.closedBy(ctx, err) }()
 	// Callers hold c.mu and run inside withSession, so the socket is open.
 	defer c.interruptOnDone(ctx)()
 	c.ident.forget()

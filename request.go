@@ -45,8 +45,11 @@ func (c *Client) closing() bool {
 
 // errStopped is the cause withStop gives a context that Close ended. It is unexported on purpose:
 // a context's cause is inherited from the caller's context, so a cause that a caller can name
-// (ErrClosed, an error that wraps it) would be taken for Close having begun. Nothing outside this
-// package holds this value, so only withStop can set it, and closedBy reads nothing else.
+// (ErrClosed, an error that wraps it) would be taken for Close having begun. The value is not a
+// secret, though: every context a call hands to caller-owned code (the logger) carries it once Close
+// ended that call, so a caller can read it with context.Cause and give it to a context of its own, or
+// of another client. closedBy therefore never trusts it alone: it asks closing() of this client
+// as well, which no caller can set.
 var errStopped = errors.New("escp: the client was stopped by Close")
 
 // withStop returns ctx ended also when Close begins, and the function that releases it. An exchange
@@ -67,9 +70,14 @@ func (c *Client) withStop(ctx context.Context) (context.Context, context.CancelF
 
 // closedBy turns the cancellation that withStop caused, which is the one that Close made, into
 // ErrClosed, and leaves any other error as it is: a cancellation by the caller is the caller's, and
-// whatever cause the caller gave its context, ErrClosed included, it is not Close.
-func closedBy(ctx context.Context, err error) error {
-	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
+// whatever cause the caller gave its context, ErrClosed and the stop cause that a handed context
+// leaks included, it is not Close. Both conditions are needed: the cause says that this call was
+// ended by a stop and not by the caller (a caller that canceled first and then saw Close begin keeps
+// its own cause), and closing() says that it was this client's Close (the cause is a value one
+// process shares, and one a caller can obtain). So an ErrClosed from a call always means that Close
+// of this client has begun.
+func (c *Client) closedBy(ctx context.Context, err error) error {
+	if err != nil && c.closing() && errors.Is(context.Cause(ctx), errStopped) {
 		return ErrClosed
 	}
 	return err
