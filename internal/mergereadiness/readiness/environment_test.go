@@ -29,10 +29,17 @@ var allowedImports = []string{
 	"github.com/davidlukac/escp-go/internal/mergereadiness/readiness",
 }
 
+// parameterOnly marks a use that is allowed only as a call whose first argument is a parameter of the
+// function that makes it, which the function does not assign: the name of the file is then the one the
+// caller gives, and no literal path or computed one can reach the environment of the process (/proc/self/environ)
+// or another file through the one call that opens a file.
+const parameterOnly = "(parameter)"
+
 // allowedUses are the uses of package os, each as "function: os.Name": the description is opened by
-// readBody, and main passes the command line and the standard output to Run and exits with its status.
+// readBody, with the name of the file it is given, and main passes the command line and the standard
+// output to Run and exits with its status.
 var allowedUses = []string{
-	"readBody: os.Open",
+	"readBody: os.Open" + parameterOnly,
 	"main: os.Args",
 	"main: os.Exit",
 	"main: os.Stdout",
@@ -42,8 +49,8 @@ var allowedUses = []string{
 const forbiddenReads = "the documentation says the command reads no environment variable and no file but the one named on its command line"
 
 // sourceProblems parses one non-test source file and lists what it does that the documentation does not
-// allow: an import that is not in imports, a dot import or a renamed import of os, and a use of package os
-// that is not in uses.
+// allow: an import that is not in imports, a dot import or a renamed import of os, a use of package os
+// that is not in uses, and a use marked parameterOnly that is not a call with a parameter of the function.
 func sourceProblems(name, source string, imports, uses []string) []string {
 	file, err := parser.ParseFile(token.NewFileSet(), name, source, 0)
 	if err != nil {
@@ -69,24 +76,94 @@ func sourceProblems(name, source string, imports, uses []string) []string {
 		osName = spec.Name.Name
 	}
 	for _, decl := range file.Decls {
-		function := "(outside a function)"
-		if fn, ok := decl.(*ast.FuncDecl); ok {
-			function = fn.Name.Name
-		}
-		ast.Inspect(decl, func(node ast.Node) bool {
-			selector, ok := node.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if pkg, ok := selector.X.(*ast.Ident); ok && pkg.Name == osName {
-				if use := function + ": os." + selector.Sel.Name; !slices.Contains(uses, use) {
-					problems = append(problems, fmt.Sprintf("%s: %s is not on the list of uses of os (%s)", name, use, forbiddenReads))
-				}
-			}
-			return true
-		})
+		problems = append(problems, declProblems(name, decl, osName, uses)...)
 	}
 	return problems
+}
+
+// declProblems lists the uses of package os (imported as osName) in one declaration that the uses do not allow.
+func declProblems(name string, decl ast.Decl, osName string, uses []string) []string {
+	function, params := "(outside a function)", map[string]bool{}
+	if fn, ok := decl.(*ast.FuncDecl); ok {
+		function = fn.Name.Name
+		for _, field := range fn.Type.Params.List {
+			for _, param := range field.Names {
+				params[param.Name] = true
+			}
+		}
+	}
+	var problems []string
+	called := map[*ast.SelectorExpr]bool{}
+	assigned, passed := map[string]bool{}, map[string]bool{}
+	ast.Inspect(decl, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.AssignStmt:
+			for _, target := range node.Lhs {
+				if ident, ok := target.(*ast.Ident); ok {
+					assigned[ident.Name] = true
+				}
+			}
+		case *ast.CallExpr:
+			if selector, ok := node.Fun.(*ast.SelectorExpr); ok && isPackage(selector.X, osName) {
+				called[selector] = true
+				problems = append(problems, callProblems(name, function, selector.Sel.Name, node, params, uses)...)
+				if len(node.Args) > 0 {
+					if ident, ok := node.Args[0].(*ast.Ident); ok && params[ident.Name] {
+						passed[ident.Name] = true
+					}
+				}
+			}
+		case *ast.SelectorExpr:
+			if !called[node] && isPackage(node.X, osName) {
+				problems = append(problems, useProblems(name, function, node.Sel.Name, uses, false)...)
+			}
+		}
+		return true
+	})
+	for param := range passed {
+		if assigned[param] {
+			problems = append(problems, fmt.Sprintf("%s: %s assigns its parameter %s, so the file of the call is no longer the one it was given", name, function, param))
+		}
+	}
+	return problems
+}
+
+// isPackage reports whether the expression names the package imported as pkg.
+func isPackage(expr ast.Expr, pkg string) bool {
+	ident, ok := expr.(*ast.Ident)
+	return ok && ident.Name == pkg
+}
+
+// useProblems says whether the use "function: os.sel" is on the list; a use marked parameterOnly is allowed
+// only as a call (isCall) that callProblems has checked.
+func useProblems(name, function, sel string, uses []string, isCall bool) []string {
+	use := function + ": os." + sel
+	switch {
+	case slices.Contains(uses, use):
+		return nil
+	case slices.Contains(uses, use+parameterOnly):
+		if isCall {
+			return nil
+		}
+		return []string{fmt.Sprintf("%s: %s is used other than as a call (%s)", name, use, forbiddenReads)}
+	default:
+		return []string{fmt.Sprintf("%s: %s is not on the list of uses of os (%s)", name, use, forbiddenReads)}
+	}
+}
+
+// callProblems checks the call of os.sel in function: it is on the list, and when it is marked parameterOnly,
+// its first argument is a parameter of the function.
+func callProblems(name, function, sel string, call *ast.CallExpr, params map[string]bool, uses []string) []string {
+	problems := useProblems(name, function, sel, uses, true)
+	if len(problems) > 0 || !slices.Contains(uses, function+": os."+sel+parameterOnly) {
+		return problems
+	}
+	if len(call.Args) > 0 {
+		if ident, ok := call.Args[0].(*ast.Ident); ok && params[ident.Name] {
+			return nil
+		}
+	}
+	return []string{fmt.Sprintf("%s: %s: os.%s is not called with a parameter of the function (%s)", name, function, sel, forbiddenReads)}
 }
 
 // sourceFiles are the non-test Go files of the directory.
@@ -140,7 +217,15 @@ func TestTheSourceCheckRefusesWhatReachesTheEnvironmentOrAFile(t *testing.T) {
 		source  string
 		problem string // a fragment of the first problem; empty when the source is accepted
 	}{
-		{"the file of the description", "package p\nimport \"os\"\nfunc readBody() { os.Open(\"a\") }\n", ""},
+		{"the file of the description", "package p\nimport \"os\"\nfunc readBody(path string) { os.Open(path) }\n", ""},
+		{"a literal path in the one function that opens a file", "package p\nimport \"os\"\nfunc readBody() { os.Open(\"/proc/self/environ\") }\n", "not called with a parameter"},
+		{"a literal path next to a parameter", "package p\nimport \"os\"\nfunc readBody(path string) { os.Open(\"/proc/self/environ\") }\n", "not called with a parameter"},
+		{"a computed path", "package p\nimport \"os\"\nfunc readBody(path string) { os.Open(path + \"x\") }\n", "not called with a parameter"},
+		{"a variable that is not a parameter", "package p\nimport \"os\"\nfunc readBody(path string) { other := \"a\"; os.Open(other) }\n", "not called with a parameter"},
+		{"a call with no argument", "package p\nimport \"os\"\nfunc readBody() { os.Open() }\n", "not called with a parameter"},
+		{"a parameter that is assigned", "package p\nimport \"os\"\nfunc readBody(path string) { path = \"/proc/self/environ\"; os.Open(path) }\n", "assigns its parameter path"},
+		{"a parameter that is redeclared", "package p\nimport \"os\"\nfunc readBody(path string) { path := \"/proc/self/environ\"; os.Open(path) }\n", "assigns its parameter path"},
+		{"the function os.Open as a value", "package p\nimport \"os\"\nfunc readBody(path string) { open := os.Open; open(\"/proc/self/environ\") }\n", "used other than as a call"},
 		{"the standard output and the command line", "package p\nimport \"os\"\nfunc main() { os.Exit(f(os.Args, os.Stdout)) }\n", ""},
 		{"a variable by another name", "package p\nimport \"os\"\nfunc Run() { os.Getenv(\"SOME_OTHER_NAME\") }\n", "Run: os.Getenv"},
 		{"a variable that may be absent", "package p\nimport \"os\"\nfunc Run() { os.LookupEnv(\"A\") }\n", "Run: os.LookupEnv"},
