@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -77,14 +76,19 @@ func Judge(body string) Verdict {
 
 // titleNotes explains each line that holds the title of the section without being a heading that the
 // structured reading read: a copy of the section in a code block or a comment, or a form of heading it does
-// not read. At most maxNotes lines are explained.
+// not read. At most maxNotes lines are explained. The headings are looked up in a set, so the time is linear
+// in the number of lines whatever they hold.
 func titleNotes(starts, headings []int) []string {
+	read := make(map[int]struct{}, len(headings))
+	for _, heading := range headings {
+		read[heading] = struct{}{}
+	}
 	var notes []string
 	for _, start := range starts {
 		if len(notes) == maxNotes {
 			break
 		}
-		if !slices.Contains(headings, start) {
+		if _, isHeading := read[start]; !isHeading {
 			notes = append(notes, fmt.Sprintf(
 				"%sline %d holds the title of the section but is not read as its heading (a copy of the section in a code block, "+
 					"a comment or an HTML block, or a form of heading this check does not read): "+
