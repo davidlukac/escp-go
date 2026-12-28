@@ -6,9 +6,11 @@
 // every scan is a loop over the characters, so the time is linear in its size whatever it contains (a test
 // compares the time of two sizes of descriptions of a dozen kinds, among them descriptions made of titled
 // headings, which the notes of a verdict look up in a set). The command reads it from the file named by
-// -body-file, at most 1 MiB, and reads nothing else (no
-// environment variable): the description of a pull request is at most 65536 characters, which is at most
-// 256 KiB, and an environment value of that size does not fit the limit of an argument on Linux.
+// -body-file, at most 1 MiB, and reads nothing else, no environment variable and no other file: a test
+// reads the sources of the command and fails on an import or a use of package os that is not on its list,
+// so a read of the environment by any name is noticed. The description of a pull request is at most 65536
+// characters, which is at most 256 KiB, and an environment value of that size does not fit the limit of an
+// argument on Linux.
 //
 // # What counts
 //
